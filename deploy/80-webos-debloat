@@ -1,0 +1,95 @@
+#!/bin/sh
+# Reversible webOS 25 Debloat & Performance Optimization Script
+# Safe by design: never modifies read-only rootfs partitions; uses configd runtime overrides,
+# settingsservice, reversible /etc/hosts rules, and systemd service stop.
+# Run with `--undo` to restore stock preloads, hosts, settings, and services.
+
+STATE_DIR="/var/lib/webos-debloat"
+LOG="/tmp/webos-debloat.log"
+DISABLE_FLAG="$STATE_DIR/disabled"
+
+log() {
+    echo "$(date '+%Y-%m-%d %H:%M:%S') [debloat] $*" >> "$LOG"
+}
+
+if [ "$1" = "--undo" ]; then
+    mkdir -p "$STATE_DIR"
+    touch "$DISABLE_FLAG"
+    log "Undo requested: restoring services and hosts..."
+    for svc in com.webos.service.mycar.service contentminer.service com.webos.service.pushclient.service crashd.service; do
+        systemctl start "$svc" 2>/dev/null || true
+    done
+    # Remove debloat block from /etc/hosts if present
+    if [ -f /tmp/hosts ] && grep -q 'BEGIN WEBOS-DEBLOAT' /tmp/hosts 2>/dev/null; then
+        sed '/# BEGIN WEBOS-DEBLOAT/,/# END WEBOS-DEBLOAT/d' /tmp/hosts > /tmp/hosts.clean && mv /tmp/hosts.clean /tmp/hosts
+    fi
+    luna-send -n 1 luna://com.webos.settingsservice/setSystemSettings '{"category":"general","settings":{"homeEffect":"on","aiNudge":"on","sportsAlarm":"on","welcomeFeature":"on"}}' >/dev/null 2>&1 || true
+    echo "Debloat disabled. Reboot TV to fully restore stock preloadmanager defaults."
+    exit 0
+fi
+
+[ -f "$DISABLE_FLAG" ] && exit 0
+
+apply_debloat() {
+    mkdir -p "$STATE_DIR"
+    log "Starting webOS 25 debloat..."
+
+    # Wait for Luna bus & configd on cold boot
+    i=0
+    while [ "$i" -lt 30 ]; do
+        if luna-send -n 1 'luna://com.webos.service.config/getConfigs' '{"configNames":["com.webos.service.preloadmanager.supportAppList"]}' >/dev/null 2>&1; then
+            break
+        fi
+        sleep 2
+        i=$((i + 1))
+    done
+
+    # 1. Cut heavy/unused background preloads (keep Home, YouTube, HDMI2/PS5, and our amazon.alexapr AI overlay)
+    PRELOAD_JSON='{"configs":{"com.webos.service.preloadmanager.supportAppList":[{"id":"com.webos.app.lgchannels","staticPriority":1,"requiredMemory":100,"preloadType":"periodic","preloadMode":"partial","isEnabled":false,"isPinUp":false},{"id":"com.webos.app.home","staticPriority":2,"requiredMemory":40,"preloadType":"periodic","preloadMode":"criu","isEnabled":true,"extPolicy":[{"requiredMemory":50,"preloadMode":"full"}]},{"id":"com.webos.app.tnativehome","staticPriority":2,"requiredMemory":40,"preloadType":"periodic","preloadMode":"criu","isEnabled":true,"extPolicy":[{"requiredMemory":50,"preloadMode":"full"}]},{"id":"netflix","staticPriority":10,"requiredMemory":100,"preloadType":"periodic","preloadMode":"partial","isEnabled":false,"isPinUp":false},{"id":"airplay","staticPriority":10,"requiredMemory":50,"preloadType":"periodic","preloadMode":"partial","isEnabled":false,"isPinUp":false},{"id":"youtube.leanback.v4","staticPriority":10,"requiredMemory":135,"preloadType":"periodic","preloadMode":"semi-full","isEnabled":true},{"id":"com.webos.app.browser","staticPriority":10,"requiredMemory":72,"preloadType":"oneshot","preloadMode":"partial","isEnabled":false},{"id":"com.webos.app.voice","staticPriority":10,"requiredMemory":55,"preloadType":"oneshot","preloadMode":"partial","isEnabled":false},{"id":"vudu","staticPriority":10,"requiredMemory":73,"preloadType":"oneshot","preloadMode":"partial","isEnabled":false},{"id":"amazon","staticPriority":10,"requiredMemory":100,"preloadType":"oneshot","preloadMode":"partial","isEnabled":false},{"id":"pooq","staticPriority":10,"requiredMemory":100,"preloadType":"oneshot","preloadMode":"partial","isEnabled":false},{"id":"com.webos.app.livetv","staticPriority":10,"requiredMemory":40,"preloadType":"periodic","preloadMode":"partial","isEnabled":false},{"id":"com.webos.app.hdmi1","staticPriority":10,"requiredMemory":40,"preloadType":"periodic","preloadMode":"partial","isEnabled":false},{"id":"com.webos.app.hdmi2","staticPriority":10,"requiredMemory":40,"preloadType":"periodic","preloadMode":"partial","isEnabled":true},{"id":"com.webos.app.hdmi3","staticPriority":10,"requiredMemory":40,"preloadType":"periodic","preloadMode":"partial","isEnabled":false},{"id":"com.webos.app.hdmi4","staticPriority":10,"requiredMemory":40,"preloadType":"periodic","preloadMode":"partial","isEnabled":false},{"id":"com.webos.app.livemenu","staticPriority":10,"requiredMemory":40,"preloadType":"periodic","preloadMode":"partial","isEnabled":false},{"id":"com.webos.app.miracast","staticPriority":10,"requiredMemory":40,"preloadType":"periodic","preloadMode":"partial","isEnabled":false},{"id":"com.webos.app.miracast-overlay","staticPriority":10,"requiredMemory":40,"preloadType":"periodic","preloadMode":"partial","isEnabled":false},{"id":"amazon.alexapr","staticPriority":10,"requiredMemory":57,"preloadType":"periodic","preloadMode":"partial","isEnabled":true},{"id":"globoplaywebos","staticPriority":10,"requiredMemory":65,"preloadType":"periodic","preloadMode":"partial","isEnabled":false},{"id":"yandex.alice","staticPriority":10,"requiredMemory":45,"preloadType":"periodic","preloadMode":"partial","isEnabled":false}],"com.webos.memorymanager.KeepAppHib":[],"com.webos.memorymanager.AppBoostingList":[]}}'
+    luna-send -n 1 'luna://com.webos.service.config/setConfigs' "$PRELOAD_JSON" >> "$LOG" 2>&1 || true
+
+    # Reload preload-manager so it immediately honors the updated list
+    systemctl restart preload-manager.service 2>/dev/null || true
+
+    # Close LG Channels / Netflix if preloaded before debloat ran (never close foreground app)
+    sleep 2
+    FG="$(luna-send -n 1 luna://com.webos.applicationManager/getForegroundAppInfo '{}' 2>/dev/null | grep -o '"appId": *"[^"]*"' | cut -d'"' -f4)"
+    for app in com.webos.app.lgchannels netflix; do
+        if [ "$FG" != "$app" ]; then
+            luna-send -n 1 luna://com.webos.service.applicationManager/closeByAppId "{\"id\":\"$app\"}" >/dev/null 2>&1 || true
+        fi
+    done
+
+    # 2. Turn off leftover ads/tracking/nudge/heavy Home animations (keep homeAutoLaunch ON)
+    luna-send -n 1 luna://com.webos.settingsservice/setSystemSettings '{"category":"general","settings":{"adCookie":"off","aiNudge":"off","sportsAlarm":"off","welcomeFeature":"off","homeEffect":"off","homePromotion":"off","screenSaverAd":"off","customizedAd":"off"}}' >> "$LOG" 2>&1 || true
+    luna-send -n 1 luna://com.webos.settingsservice/setSystemSettings '{"category":"option","settings":{"livePlus":"off","watchedListCollection":"off","smartSoundDemo":"off"}}' >> "$LOG" 2>&1 || true
+
+    # 3. Block LG ad & telemetry domains safely in /etc/hosts (preserves lgtvonline connectivity checks)
+    if ! grep -q '/etc/hosts' /proc/mounts 2>/dev/null; then
+        cp /etc/hosts /tmp/hosts
+        mount --bind /tmp/hosts /etc/hosts 2>/dev/null || true
+    fi
+    if [ -w /tmp/hosts ] && ! grep -q 'BEGIN WEBOS-DEBLOAT' /tmp/hosts 2>/dev/null; then
+        cat <<'EOF' >> /tmp/hosts
+
+# BEGIN WEBOS-DEBLOAT
+0.0.0.0 ad.lgsmartad.com us.ad.lgsmartad.com br.ad.lgsmartad.com qt2-ngfts.lge.com ngfts.lge.com
+0.0.0.0 yumenetworks.com smartclip.net smartclip.com ibis.lgappstv.com
+0.0.0.0 lgtvonline.lge.com.ad.lgsmartad.com aic-ad.lgsmartad.com
+# END WEBOS-DEBLOAT
+EOF
+        log "Added LG ad-block rules to /etc/hosts"
+    fi
+
+    # 4. Stop unused background bloat services (AirPlay, Chromecast, Audio, Voice, Input kept intact!)
+    for svc in com.webos.service.mycar.service contentminer.service com.webos.service.pushclient.service crashd.service; do
+        systemctl stop "$svc" 2>/dev/null || true
+    done
+    log "webOS 25 debloat applied successfully."
+}
+
+if [ "$1" = "--now" ]; then
+    apply_debloat
+else
+    apply_debloat &
+fi

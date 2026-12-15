@@ -1,0 +1,104 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <title>webOS MCP Control</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <div class="shell">
+    <header class="topbar">
+      <div class="brand">
+        <div class="logo">MCP</div>
+        <div>
+          <h1>webOS TV MCP Server</h1>
+          <p class="subtitle">AI Agent Control · Tailscale Funnel · OAuth 2.1 Pairing</p>
+        </div>
+      </div>
+      <div class="status-group">
+        <span id="ts-pill" class="pill pill-paused">TAILSCALE...</span>
+        <span id="status-pill" class="pill pill-offline">CONNECTING...</span>
+        <span id="uptime" class="meta"></span>
+      </div>
+    </header>
+
+    <main class="grid">
+      <section class="col-left">
+        <div class="card">
+          <div class="card-header-row">
+            <div class="card-title" id="qr-title">Tailscale &amp; Connection QR</div>
+            <span id="lan-url" class="meta mono">—</span>
+          </div>
+          <div class="qr-layout">
+            <div class="qr-frame">
+              <img id="qr-img" alt="QR Code" src="">
+            </div>
+            <div class="qr-info">
+              <div id="qr-hint" class="qr-hint">Starting Tailscale...</div>
+              <div id="qr-url" class="qr-url mono">—</div>
+              <div class="kv compact">
+                <span class="k">LAN Token</span>
+                <span id="static-token" class="v mono">—</span>
+              </div>
+              <div class="btn-row">
+                <button id="btn-install-svc" class="btn btn-success btn-sm" style="display:none" data-focusable>Install &amp; Start Service (Root)</button>
+                <button id="btn-qr-mode" class="btn btn-primary btn-sm" data-focusable>QR: /remote Config</button>
+                <button id="btn-ts-retry" class="btn btn-primary btn-sm" style="display:none" data-focusable>Retry Funnel</button>
+                <button id="btn-ts-logout" class="btn btn-secondary btn-sm" data-focusable>Re-login Tailscale</button>
+                <button id="btn-reveal" class="btn btn-secondary btn-sm" data-focusable>Show Token</button>
+                <button id="btn-rotate" class="btn btn-secondary btn-sm" data-focusable>Rotate Token</button>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-title">Mobile / Cloud Pairing (ChatGPT · Claude)</div>
+          <div class="pin-box">
+            <div>
+              <div class="k">6-Digit OAuth Pairing PIN</div>
+              <div id="pin-code" class="pin-digits">--- ---</div>
+              <div id="pin-expiry" class="meta">Appears automatically when ChatGPT connects</div>
+            </div>
+            <button id="btn-pin" class="btn btn-primary" data-focusable>Generate PIN</button>
+          </div>
+          <div class="divider"></div>
+          <div class="k">Paired OAuth Clients</div>
+          <div id="paired-list" class="paired-list">
+            <div class="empty">No OAuth clients paired yet</div>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-title">Guardrails &amp; Controls</div>
+          <div class="btn-grid">
+            <button id="btn-pause" class="btn btn-danger" data-focusable>Pause MCP Server</button>
+            <button id="btn-toast-toggle" class="btn btn-secondary" data-focusable>Toast on Action: ON</button>
+            <button id="btn-power-toggle" class="btn btn-secondary" data-focusable>Allow Power Off: OFF</button>
+            <button id="btn-test-toast" class="btn btn-secondary" data-focusable>Send Test Toast</button>
+          </div>
+        </div>
+      </section>
+
+      <section class="col-right">
+        <div class="card card-full">
+          <div class="card-header-row">
+            <div class="card-title">Live Agent Activity</div>
+            <span id="log-count" class="meta">0 calls</span>
+          </div>
+          <div id="audit-list" class="audit-list">
+            <div class="empty">Waiting for agent tool calls...</div>
+          </div>
+        </div>
+      </section>
+    </main>
+
+    <footer class="footer">
+      <span>D-Pad / Magic Remote: Navigate &amp; Select</span>
+      <span>Back: Exit App</span>
+      <span id="daemon-err" class="err-text"></span>
+    </footer>
+  </div>
+  <script src="app.js"></script>
+</body>
+</html>

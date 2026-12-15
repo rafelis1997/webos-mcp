@@ -1,0 +1,19 @@
+{
+  "id": "org.webosbrew.mcp.overlay",
+  "version": "0.1.0",
+  "vendor": "webos-mcp",
+  "type": "web",
+  "main": "index.html",
+  "title": "TV AI Overlay",
+  "icon": "icon.png",
+  "largeIcon": "largeIcon.png",
+  "defaultWindowType": "overlay",
+  "transparent": true,
+  "noSplashOnLaunch": true,
+  "spinnerOnLaunch": false,
+  "handlesRelaunch": true,
+  "keepAlive": true,
+  "visible": false,
+  "disableBackHistoryAPI": true,
+  "resolution": "1920x1080"
+}

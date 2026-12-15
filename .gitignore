@@ -1,0 +1,7 @@
+build/
+.maestri/
+.DS_Store
+*.ipk
+*.shortcut
+*.log
+config.json

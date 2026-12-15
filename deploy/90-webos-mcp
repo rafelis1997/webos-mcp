@@ -1,0 +1,52 @@
+#!/bin/sh
+# webOS Homebrew Channel startup script for webos-mcp
+
+BIN="/var/lib/webos-mcp/webos-mcp"
+CFG="/var/lib/webos-mcp/config.json"
+LOG="/tmp/webos-mcp.log"
+PIDFILE="/tmp/webos-mcp.pid"
+
+[ -x "$BIN" ] || exit 0
+
+(
+    # Wait for Luna bus to come up on cold boot
+    i=0
+    while [ "$i" -lt 30 ]; do
+        if luna-send -n 1 'luna://com.webos.service.tvpower/power/getPowerState' '{}' >/dev/null 2>&1; then
+            break
+        fi
+        sleep 2
+        i=$((i + 1))
+    done
+
+    # Stop previous instance if running
+    if [ -f "$PIDFILE" ]; then
+        OLD_PID="$(cat "$PIDFILE" 2>/dev/null)"
+        if [ -n "$OLD_PID" ] && kill -0 "$OLD_PID" 2>/dev/null; then
+            kill "$OLD_PID" 2>/dev/null
+            sleep 1
+        fi
+    fi
+
+    mkdir -p /var/lib/webos-mcp
+    # Bind-mount our custom TV AI voice overlay onto amazon.alexapr (whitelisted KeepOnLaunchEx + QuickLaunch + keepAliveApps)
+    if [ -f /var/lib/webos-mcp/overlay.html ] && ! grep -q 'amazon.alexapr/index.html' /proc/mounts 2>/dev/null; then
+        mount --bind /var/lib/webos-mcp/overlay.html /usr/palm/applications/amazon.alexapr/index.html 2>/dev/null || true
+    fi
+    # Suppress built-in Alexa button popup cleanly via non-destructive bind mount.
+    # Wait for webosbrew failsafe flag to clear, then reload surface-manager once so it loads the patched KeyFilter.
+    if [ -f /var/lib/webos-mcp/appLaunch.js ] && ! grep -q 'KeyFilters/appLaunch.js' /proc/mounts 2>/dev/null; then
+        if mount --bind /var/lib/webos-mcp/appLaunch.js /usr/lib/qt5/qml/KeyFilters/appLaunch.js 2>/dev/null; then
+            (
+                j=0
+                while [ -e /var/luna/preferences/webosbrew_failsafe ] && [ "$j" -lt 15 ]; do
+                    sleep 2
+                    j=$((j + 1))
+                done
+                systemctl restart surface-manager-daemon.service 2>/dev/null || true
+            ) &
+        fi
+    fi
+    "$BIN" --listen :8765 --admin 127.0.0.1:8766 --config "$CFG" >>"$LOG" 2>&1 &
+    echo $! > "$PIDFILE"
+) &

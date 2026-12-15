@@ -1,0 +1,707 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=1920, height=1080, initial-scale=1.0" />
+<title>TV AI Overlay</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body {
+    width: 1920px;
+    height: 1080px;
+    background: transparent !important;
+    overflow: hidden;
+    font-family: "LG Smart UI", "Segoe UI", -apple-system, Roboto, sans-serif;
+    -webkit-font-smoothing: antialiased;
+    user-select: none;
+  }
+
+  /* Bottom ambient vignette + glowing Alexa/Gemini edge light bar */
+  .dock {
+    position: fixed;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    height: 360px;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: flex-end;
+    padding-bottom: 42px;
+    pointer-events: none;
+    background: linear-gradient(
+      to top,
+      rgba(5, 10, 22, 0.90) 0%,
+      rgba(5, 10, 22, 0.48) 48%,
+      rgba(5, 10, 22, 0) 100%
+    );
+    opacity: 0;
+    transform: translateY(36px);
+    transition: opacity 220ms cubic-bezier(0.22, 1, 0.36, 1),
+                transform 260ms cubic-bezier(0.22, 1, 0.36, 1);
+  }
+  .dock.visible {
+    opacity: 1;
+    transform: translateY(0);
+  }
+
+  /* Frosted floating pill */
+  .pill {
+    display: flex;
+    align-items: center;
+    gap: 26px;
+    min-width: 360px;
+    max-width: 1460px;
+    padding: 22px 44px 22px 34px;
+    border-radius: 999px;
+    background: rgba(11, 16, 28, 0.90);
+    border: 1.5px solid rgba(56, 189, 248, 0.38);
+    box-shadow:
+      0 18px 50px rgba(0, 0, 0, 0.58),
+      0 0 36px rgba(34, 211, 238, 0.22),
+      inset 0 1px 0 rgba(255, 255, 255, 0.12);
+    transition: border-color 260ms ease, box-shadow 260ms ease, border-radius 220ms ease;
+  }
+  .pill.multiline {
+    border-radius: 32px;
+    padding: 24px 42px 24px 34px;
+    max-width: 1560px;
+  }
+
+  .dock[data-state="processing"] .pill {
+    border-color: rgba(139, 92, 246, 0.52);
+    box-shadow:
+      0 18px 50px rgba(0, 0, 0, 0.58),
+      0 0 42px rgba(139, 92, 246, 0.28),
+      inset 0 1px 0 rgba(255, 255, 255, 0.14);
+  }
+  .dock[data-state="done"] .pill {
+    border-color: rgba(52, 211, 153, 0.55);
+    box-shadow:
+      0 18px 50px rgba(0, 0, 0, 0.58),
+      0 0 38px rgba(52, 211, 153, 0.28),
+      inset 0 1px 0 rgba(255, 255, 255, 0.14);
+  }
+  .dock[data-state="error"] .pill {
+    border-color: rgba(251, 113, 133, 0.58);
+    box-shadow:
+      0 18px 50px rgba(0, 0, 0, 0.58),
+      0 0 36px rgba(251, 113, 133, 0.26),
+      inset 0 1px 0 rgba(255, 255, 255, 0.12);
+  }
+
+  /* Icon / Equalizer slot */
+  .indicator {
+    width: 58px;
+    height: 44px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+  }
+
+  /* Live 7-bar audio equalizer */
+  .eq {
+    display: none;
+    align-items: center;
+    justify-content: center;
+    gap: 5px;
+    height: 44px;
+  }
+  .dock[data-state="listening"] .eq {
+    display: flex;
+  }
+  .eq span {
+    display: block;
+    width: 5px;
+    height: 10px;
+    border-radius: 99px;
+    background: linear-gradient(180deg, #67e8f9 0%, #38bdf8 55%, #818cf8 100%);
+    box-shadow: 0 0 12px rgba(56, 189, 248, 0.75);
+    will-change: height;
+  }
+
+  /* Processing orbital ring */
+  .spinner {
+    display: none;
+    width: 38px;
+    height: 38px;
+    border-radius: 50%;
+    border: 4px solid rgba(148, 163, 184, 0.22);
+    border-top-color: #38bdf8;
+    border-right-color: #a855f7;
+    animation: spin 780ms linear infinite;
+    box-shadow: 0 0 18px rgba(168, 85, 247, 0.45);
+  }
+  .dock[data-state="processing"] .spinner {
+    display: block;
+  }
+  @keyframes spin {
+    to { transform: rotate(360deg); }
+  }
+
+  /* Checkmark & error badges */
+  .badge {
+    display: none;
+    width: 40px;
+    height: 40px;
+    border-radius: 50%;
+    align-items: center;
+    justify-content: center;
+    font-size: 24px;
+    font-weight: 800;
+  }
+  .dock[data-state="done"] .badge-ok {
+    display: flex;
+    background: rgba(16, 185, 129, 0.22);
+    color: #34d399;
+    border: 2px solid rgba(52, 211, 153, 0.7);
+    box-shadow: 0 0 20px rgba(52, 211, 153, 0.4);
+  }
+  .dock[data-state="error"] .badge-err {
+    display: flex;
+    background: rgba(244, 63, 94, 0.22);
+    color: #fb7185;
+    border: 2px solid rgba(251, 113, 133, 0.7);
+    box-shadow: 0 0 20px rgba(251, 113, 133, 0.4);
+  }
+
+  /* Label text */
+  .label {
+    color: #f8fafc;
+    font-size: 34px;
+    font-weight: 600;
+    letter-spacing: -0.01em;
+    line-height: 1.24;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    max-width: 1280px;
+    text-shadow: 0 2px 10px rgba(0, 0, 0, 0.45);
+  }
+  .pill.multiline .label {
+    font-size: 29px;
+    line-height: 1.32;
+    white-space: normal;
+    display: -webkit-box;
+    -webkit-line-clamp: 3;
+    -webkit-box-orient: vertical;
+    max-width: 1380px;
+  }
+
+  /* Alexa/Gemini edge light bar hugging the bottom of the screen */
+  .lightbar-wrap {
+    position: fixed;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    height: 10px;
+    overflow: visible;
+    pointer-events: none;
+  }
+  .lightbar {
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    height: 7px;
+    background: linear-gradient(
+      90deg,
+      rgba(34, 211, 238, 0) 0%,
+      #22d3ee 18%,
+      #3b82f6 38%,
+      #a855f7 56%,
+      #22d3ee 78%,
+      rgba(34, 211, 238, 0) 100%
+    );
+    background-size: 200% 100%;
+    animation: flow 2.1s linear infinite;
+    box-shadow:
+      0 0 24px 6px rgba(34, 211, 238, 0.62),
+      0 0 58px 14px rgba(59, 130, 246, 0.34);
+    transition: filter 260ms ease, opacity 220ms ease;
+  }
+  .dock[data-state="processing"] .lightbar {
+    animation-duration: 1.15s;
+    background: linear-gradient(
+      90deg,
+      rgba(168, 85, 247, 0) 0%,
+      #38bdf8 22%,
+      #8b5cf6 50%,
+      #ec4899 72%,
+      rgba(56, 189, 248, 0) 100%
+    );
+    background-size: 200% 100%;
+    box-shadow:
+      0 0 28px 8px rgba(139, 92, 246, 0.68),
+      0 0 64px 16px rgba(56, 189, 248, 0.34);
+  }
+  .dock[data-state="done"] .lightbar {
+    background: linear-gradient(
+      90deg,
+      rgba(52, 211, 153, 0) 0%,
+      #10b981 25%,
+      #34d399 50%,
+      #22d3ee 75%,
+      rgba(52, 211, 153, 0) 100%
+    );
+    box-shadow:
+      0 0 24px 6px rgba(52, 211, 153, 0.65),
+      0 0 54px 12px rgba(16, 185, 129, 0.32);
+  }
+  .dock[data-state="error"] .lightbar {
+    background: linear-gradient(
+      90deg,
+      rgba(251, 113, 133, 0) 0%,
+      #f43f5e 30%,
+      #fb7185 50%,
+      #f43f5e 70%,
+      rgba(251, 113, 133, 0) 100%
+    );
+    box-shadow:
+      0 0 24px 6px rgba(244, 63, 94, 0.62);
+  }
+  @keyframes flow {
+    0% { background-position: 0% 50%; }
+    100% { background-position: 200% 50%; }
+  }
+
+  /* =========================================================
+     Right-Side Reading Box for Longer / Rich AI Answers
+     ========================================================= */
+  .sidecard-layer {
+    position: fixed;
+    inset: 0;
+    pointer-events: none;
+    opacity: 0;
+    transition: opacity 220ms cubic-bezier(0.22, 1, 0.36, 1);
+    z-index: 20;
+  }
+  .sidecard-layer.visible {
+    opacity: 1;
+    pointer-events: auto;
+  }
+
+  /* Full-screen click-outside target (subtle right-weighted scrim keeps video clear) */
+  .backdrop {
+    position: fixed;
+    inset: 0;
+    background: linear-gradient(
+      to left,
+      rgba(4, 8, 20, 0.56) 0%,
+      rgba(4, 8, 20, 0.22) 45%,
+      rgba(4, 8, 20, 0.04) 100%
+    );
+    cursor: pointer;
+  }
+
+  .sidecard {
+    position: fixed;
+    top: 50%;
+    right: 52px;
+    width: 660px;
+    max-height: 920px;
+    display: flex;
+    flex-direction: column;
+    border-radius: 36px;
+    overflow: hidden;
+    background: rgba(10, 15, 28, 0.94);
+    border: 1.5px solid rgba(56, 189, 248, 0.42);
+    box-shadow:
+      0 28px 80px rgba(0, 0, 0, 0.72),
+      0 0 48px rgba(56, 189, 248, 0.22),
+      inset 0 1px 0 rgba(255, 255, 255, 0.14);
+    transform: translateY(-50%) translateX(52px);
+    transition: transform 280ms cubic-bezier(0.22, 1, 0.36, 1);
+    cursor: default;
+  }
+  .sidecard-layer.visible .sidecard {
+    transform: translateY(-50%) translateX(0);
+  }
+
+  .card-accent {
+    height: 6px;
+    width: 100%;
+    flex-shrink: 0;
+    background: linear-gradient(90deg, #22d3ee 0%, #3b82f6 45%, #a855f7 80%, #34d399 100%);
+    box-shadow: 0 2px 18px rgba(56, 189, 248, 0.55);
+  }
+
+  .card-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 30px 34px 20px 36px;
+    border-bottom: 1px solid rgba(148, 163, 184, 0.14);
+    flex-shrink: 0;
+  }
+  .card-brand {
+    display: flex;
+    align-items: center;
+    gap: 16px;
+  }
+  .card-dot {
+    width: 18px;
+    height: 18px;
+    border-radius: 50%;
+    background: linear-gradient(135deg, #22d3ee, #a855f7);
+    box-shadow: 0 0 16px rgba(56, 189, 248, 0.85);
+    flex-shrink: 0;
+  }
+  .card-title {
+    font-size: 26px;
+    font-weight: 700;
+    letter-spacing: 0.02em;
+    color: #93c5fd;
+    text-transform: uppercase;
+  }
+  .card-close {
+    width: 52px;
+    height: 52px;
+    border-radius: 50%;
+    border: 1.5px solid rgba(148, 163, 184, 0.32);
+    background: rgba(30, 41, 59, 0.72);
+    color: #e2e8f0;
+    font-size: 26px;
+    font-weight: 700;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+    transition: background 150ms ease, border-color 150ms ease;
+  }
+  .card-close:hover, .card-close:focus {
+    background: rgba(56, 189, 248, 0.25);
+    border-color: rgba(56, 189, 248, 0.8);
+    outline: none;
+  }
+
+  .card-body {
+    padding: 32px 38px 34px 38px;
+    color: #f8fafc;
+    font-size: 38px;
+    font-weight: 500;
+    line-height: 1.42;
+    letter-spacing: -0.01em;
+    white-space: pre-wrap;
+    word-break: break-word;
+    overflow-y: auto;
+    max-height: 680px;
+    text-shadow: 0 2px 10px rgba(0, 0, 0, 0.35);
+  }
+  .card-body.size-md {
+    font-size: 34px;
+    line-height: 1.4;
+  }
+  .card-body.size-sm {
+    font-size: 30px;
+    line-height: 1.38;
+  }
+  .card-body::-webkit-scrollbar {
+    width: 8px;
+  }
+  .card-body::-webkit-scrollbar-thumb {
+    background: rgba(148, 163, 184, 0.38);
+    border-radius: 99px;
+  }
+
+  .card-footer {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 18px 36px 24px 36px;
+    border-top: 1px solid rgba(148, 163, 184, 0.12);
+    color: #94a3b8;
+    font-size: 22px;
+    font-weight: 500;
+    flex-shrink: 0;
+  }
+  .hint-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 10px;
+  }
+  .key-cap {
+    display: inline-block;
+    padding: 4px 14px;
+    border-radius: 10px;
+    background: rgba(148, 163, 184, 0.16);
+    border: 1px solid rgba(148, 163, 184, 0.34);
+    color: #e2e8f0;
+    font-size: 20px;
+    font-weight: 700;
+  }
+</style>
+</head>
+<body tabindex="0">
+  <!-- Bottom Alexa-style pill for listening, processing, errors, and short confirmations -->
+  <div id="dock" class="dock" data-state="idle">
+    <div class="pill">
+      <div class="indicator">
+        <div class="eq" id="eq">
+          <span></span><span></span><span></span><span></span><span></span><span></span><span></span>
+        </div>
+        <div class="spinner"></div>
+        <div class="badge badge-ok">&#10003;</div>
+        <div class="badge badge-err">!</div>
+      </div>
+      <div id="label" class="label">Ouvindo...</div>
+    </div>
+    <div class="lightbar-wrap">
+      <div id="lightbar" class="lightbar"></div>
+    </div>
+  </div>
+
+  <!-- Right-side floating reading box for longer answers -->
+  <div id="sidecardLayer" class="sidecard-layer" aria-hidden="true">
+    <div id="backdrop" class="backdrop"></div>
+    <div id="sidecard" class="sidecard" role="dialog">
+      <div class="card-accent"></div>
+      <div class="card-header">
+        <div class="card-brand">
+          <div class="card-dot"></div>
+          <div class="card-title">Assistente TV</div>
+        </div>
+        <button id="cardClose" class="card-close" type="button" aria-label="Fechar">&#10005;</button>
+      </div>
+      <div id="cardBody" class="card-body"></div>
+      <div class="card-footer">
+        <span class="hint-chip"><span class="key-cap">Voltar</span> ou clique fora para fechar</span>
+      </div>
+    </div>
+  </div>
+
+<script>
+(function () {
+  var API_BASE = "http://127.0.0.1:8766";
+  var dock = document.getElementById("dock");
+  var pillEl = document.querySelector(".pill");
+  var labelEl = document.getElementById("label");
+  var lightbar = document.getElementById("lightbar");
+  var bars = Array.prototype.slice.call(document.querySelectorAll("#eq span"));
+
+  var sidecardLayer = document.getElementById("sidecardLayer");
+  var backdrop = document.getElementById("backdrop");
+  var sidecard = document.getElementById("sidecard");
+  var cardBody = document.getElementById("cardBody");
+  var cardClose = document.getElementById("cardClose");
+
+  var curState = "idle";
+  var cardOpen = false;
+  var pushedHistory = false;
+  var targetLevel = 0.12;
+  var smoothLevel = 0.12;
+  var phase = 0;
+  var hideTimer = null;
+
+  function hideNativeWindow() {
+    try {
+      if (window.webOSSystem && typeof window.webOSSystem.hide === "function") {
+        window.webOSSystem.hide();
+      } else if (window.PalmSystem && typeof window.PalmSystem.deactivate === "function") {
+        window.PalmSystem.deactivate();
+      }
+    } catch (e) {}
+  }
+
+  function showNativeWindow() {
+    try {
+      if (window.webOSSystem && typeof window.webOSSystem.activate === "function") {
+        window.webOSSystem.activate();
+      } else if (window.PalmSystem && typeof window.PalmSystem.activate === "function") {
+        window.PalmSystem.activate();
+      }
+    } catch (e) {}
+  }
+
+  function closeSideCardUI() {
+    cardOpen = false;
+    sidecardLayer.classList.remove("visible");
+    sidecardLayer.setAttribute("aria-hidden", "true");
+  }
+
+  function openSideCardUI(text) {
+    cardOpen = true;
+    dock.classList.remove("visible");
+    cardBody.textContent = text;
+    cardBody.scrollTop = 0;
+    cardBody.classList.remove("size-md", "size-sm");
+    if (text.length > 520) {
+      cardBody.classList.add("size-sm");
+    } else if (text.length > 290) {
+      cardBody.classList.add("size-md");
+    }
+    sidecardLayer.classList.add("visible");
+    sidecardLayer.setAttribute("aria-hidden", "false");
+    try {
+      window.focus();
+      document.body.focus();
+      if (!pushedHistory && window.history && typeof window.history.pushState === "function") {
+        window.history.pushState({ sidecard: true }, "");
+        pushedHistory = true;
+      }
+    } catch (e) {}
+  }
+
+  function dismissCard() {
+    if (!cardOpen && curState === "idle") return;
+    curState = "idle";
+    closeSideCardUI();
+    dock.classList.remove("visible");
+    if (hideTimer) clearTimeout(hideTimer);
+    hideTimer = setTimeout(function () {
+      if (curState === "idle") hideNativeWindow();
+    }, 240);
+    try {
+      fetch(API_BASE + "/api/voice/dismiss", { method: "POST" }).catch(function () {});
+    } catch (e) {}
+  }
+
+  // Click outside the side card (using Magic Remote cursor) dismisses immediately
+  backdrop.addEventListener("click", function (e) {
+    e.preventDefault();
+    e.stopPropagation();
+    dismissCard();
+  });
+  sidecard.addEventListener("click", function (e) {
+    e.stopPropagation();
+  });
+  cardClose.addEventListener("click", function (e) {
+    e.preventDefault();
+    e.stopPropagation();
+    dismissCard();
+  });
+
+  // Back button (webOS VK_BACK = 461, GoBack, Escape, Backspace) dismisses; Up/Down scrolls long text
+  window.addEventListener("keydown", function (e) {
+    if (!cardOpen) return;
+    var k = e.keyCode || e.which;
+    if (k === 461 || k === 27 || k === 8 || e.key === "GoBack" || e.key === "Escape" || e.key === "Back") {
+      e.preventDefault();
+      e.stopPropagation();
+      dismissCard();
+      return;
+    }
+    if (k === 40) { // Down arrow
+      e.preventDefault();
+      cardBody.scrollTop += 110;
+    } else if (k === 38) { // Up arrow
+      e.preventDefault();
+      cardBody.scrollTop -= 110;
+    }
+  }, true);
+
+  window.addEventListener("popstate", function () {
+    pushedHistory = false;
+    if (cardOpen) {
+      dismissCard();
+    }
+  });
+
+  function isSideCardEvent(ev) {
+    if (ev.state !== "done" || !ev.label) return false;
+    if (ev.layout === "sidecard") return true;
+    return ev.label.length > 135 || ev.label.indexOf("\n") !== -1;
+  }
+
+  function applyEvent(ev) {
+    if (!ev || !ev.state) return;
+    var prevState = curState;
+    curState = ev.state;
+    dock.setAttribute("data-state", curState);
+    if (curState === "idle") {
+      closeSideCardUI();
+      dock.classList.remove("visible");
+      targetLevel = 0.08;
+      if (hideTimer) clearTimeout(hideTimer);
+      hideTimer = setTimeout(function () {
+        if (curState === "idle") hideNativeWindow();
+      }, 280);
+      return;
+    }
+    if (hideTimer) {
+      clearTimeout(hideTimer);
+      hideTimer = null;
+    }
+    // Only activate native window on state transition (not on every progress/level tick),
+    // so apps launched underneath (Twitch, Disney+, Crunchyroll) don't lose input focus.
+    if (prevState === "idle" || curState === "done" || curState === "error" || isSideCardEvent(ev)) {
+      showNativeWindow();
+    }
+
+    if (isSideCardEvent(ev)) {
+      openSideCardUI(ev.label);
+      return;
+    }
+
+    closeSideCardUI();
+    if (ev.label) {
+      labelEl.textContent = ev.label;
+      if (pillEl) {
+        if (ev.label.length > 56) {
+          pillEl.classList.add("multiline");
+        } else {
+          pillEl.classList.remove("multiline");
+        }
+      }
+    }
+    if (typeof ev.level === "number") {
+      targetLevel = Math.max(0.08, Math.min(1, ev.level));
+    }
+    dock.classList.add("visible");
+  }
+
+  // Smooth 60fps reactive equalizer + ambient lightbar pulse
+  var weights = [0.48, 0.76, 0.94, 1.0, 0.92, 0.72, 0.46];
+  function tick() {
+    phase += 0.14;
+    smoothLevel += (targetLevel - smoothLevel) * 0.28;
+    if (curState === "listening") {
+      for (var i = 0; i < bars.length; i++) {
+        var wave = 0.72 + 0.28 * Math.sin(phase + i * 0.85);
+        var h = Math.round(9 + smoothLevel * weights[i] * wave * 34);
+        bars[i].style.height = h + "px";
+      }
+      var glow = 0.85 + smoothLevel * 0.45;
+      lightbar.style.transform = "scaleY(" + glow.toFixed(2) + ")";
+    } else {
+      lightbar.style.transform = "scaleY(1)";
+    }
+    requestAnimationFrame(tick);
+  }
+  requestAnimationFrame(tick);
+
+  function fetchInitial() {
+    fetch(API_BASE + "/api/voice/ui", { cache: "no-store" })
+      .then(function (r) { return r.json(); })
+      .then(applyEvent)
+      .catch(function () {});
+  }
+
+  var es = null;
+  function connectSSE() {
+    if (es) { try { es.close(); } catch (e) {} }
+    try {
+      es = new EventSource(API_BASE + "/api/voice/events");
+      es.onmessage = function (msg) {
+        try { applyEvent(JSON.parse(msg.data)); } catch (e) {}
+      };
+      es.onerror = function () {
+        try { es.close(); } catch (e) {}
+        setTimeout(connectSSE, 1200);
+      };
+    } catch (e) {
+      setTimeout(connectSSE, 1500);
+    }
+  }
+
+  document.addEventListener("webOSRelaunch", function () {
+    fetchInitial();
+  });
+
+  fetchInitial();
+  connectSSE();
+})();
+</script>
+</body>
+</html>
