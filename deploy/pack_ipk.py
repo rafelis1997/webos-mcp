@@ -205,9 +205,9 @@ def build_ipk() -> tuple[str, str]:
 
     ctrl_buf = io.BytesIO()
     with tarfile.open(fileobj=ctrl_buf, mode="w:gz", format=tarfile.GNU_FORMAT) as tar:
-        add_bytes_to_tar(tar, "./control", control_txt, 0o644)
-        add_bytes_to_tar(tar, "./postinst", postinst_sh, 0o755)
-        add_bytes_to_tar(tar, "./prerm", prerm_sh, 0o755)
+        add_bytes_to_tar(tar, "control", control_txt, 0o644)
+        add_bytes_to_tar(tar, "postinst", postinst_sh, 0o755)
+        add_bytes_to_tar(tar, "prerm", prerm_sh, 0o755)
     ctrl_bytes = ctrl_buf.getvalue()
 
     ipk_filename = f"{app_id}_{version}_{arch}.ipk"
