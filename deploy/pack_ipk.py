@@ -200,6 +200,15 @@ def build_ipk() -> tuple[str, str]:
         "  kill \"$(cat /tmp/webos-mcp.pid 2>/dev/null)\" 2>/dev/null || true\n"
         "fi\n"
         "rm -f /var/lib/webosbrew/init.d/90-webos-mcp\n"
+        'overlay="/usr/palm/applications/amazon.alexapr/index.html"\n'
+        'handler="/usr/lib/qt5/qml/KeyFilters/appLaunch.js"\n'
+        'if [ "$overlay" -ef /var/lib/webos-mcp/overlay.html ]; then\n'
+        '  umount "$overlay" || exit 1\n'
+        "fi\n"
+        'if [ "$handler" -ef /var/lib/webos-mcp/appLaunch.js ]; then\n'
+        '  umount "$handler" || exit 1\n'
+        "  systemctl restart surface-manager-daemon.service || exit 1\n"
+        "fi\n"
         "exit 0\n"
     ).encode("utf-8")
 
