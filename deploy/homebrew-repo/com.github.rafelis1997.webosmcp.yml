@@ -24,5 +24,7 @@ description: |
   - An API key from Google AI Studio (free tier available), Anthropic, or OpenAI
 
   Source: https://github.com/rafelis1997/webos-mcp (MIT)
+antiFeatures:
+  NonFreeNet: Connects to third-party AI APIs (Google Gemini, Anthropic Claude, or OpenAI GPT) and optionally Tailscale Funnel.
 funding:
   github: [rafelis1997]
