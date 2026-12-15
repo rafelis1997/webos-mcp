@@ -147,18 +147,18 @@ def build_ipk() -> tuple[str, str]:
             for fname in sorted(filenames):
                 full = os.path.join(dirpath, fname)
                 rel = os.path.relpath(full, TV_APP)
-                arcname = f"./{app_prefix}/{rel}"
+                arcname = f"{app_prefix}/{rel}"
                 total_size += add_file_to_tar(tar, full, arcname, 0o644)
 
         # 2. Bundled ARMv7 daemon binary + overlay + scripts
         if bundled_daemon:
-            total_size += add_file_to_tar(tar, daemon_bin, f"./{app_prefix}/bin/webos-mcp", 0o755)
+            total_size += add_file_to_tar(tar, daemon_bin, f"{app_prefix}/bin/webos-mcp", 0o755)
         if os.path.exists(overlay_html):
-            total_size += add_file_to_tar(tar, overlay_html, f"./{app_prefix}/overlay/index.html", 0o644)
+            total_size += add_file_to_tar(tar, overlay_html, f"{app_prefix}/overlay/index.html", 0o644)
         if os.path.exists(init_script):
-            total_size += add_file_to_tar(tar, init_script, f"./{app_prefix}/scripts/90-webos-mcp", 0o755)
+            total_size += add_file_to_tar(tar, init_script, f"{app_prefix}/scripts/90-webos-mcp", 0o755)
         if os.path.exists(install_script):
-            total_size += add_file_to_tar(tar, install_script, f"./{app_prefix}/scripts/install_service.sh", 0o755)
+            total_size += add_file_to_tar(tar, install_script, f"{app_prefix}/scripts/install_service.sh", 0o755)
 
         # 3. Standard webOS packageinfo.json
         pkg_info = json.dumps(
@@ -169,7 +169,7 @@ def build_ipk() -> tuple[str, str]:
             },
             indent=2,
         ).encode("utf-8")
-        total_size += add_bytes_to_tar(tar, f"./{pkg_prefix}/packageinfo.json", pkg_info, 0o644)
+        total_size += add_bytes_to_tar(tar, f"{pkg_prefix}/packageinfo.json", pkg_info, 0o644)
 
     data_bytes = data_buf.getvalue()
 
