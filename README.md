@@ -126,6 +126,16 @@ Accessible from your phone or PC on your LAN (`http://<TV-IP>:8765/remote`) or a
 
 ---
 
+## 📺 Devices Tested
+
+| Model | webOS Version | Firmware | Board | Status |
+|---|---|---|---|---|
+| **LG 55NANO77SRA** (NanoCell 55") | webOS 25 (core `10.3.2` · Rockhopper) | `33.31.75` | `K8LPN_ATSC_BR` | ✅ Full support (Voice, Overlay, `/remote`, MCP, Tailscale Funnel, Vision Q&A, Navigation) |
+
+> Tested on another rooted LG TV? Feel free to open a PR adding your model to this table!
+
+---
+
 ## 🔧 Building from Source
 
 ```bash
